@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>澳門祐漢青年義工協會管理系統 - 專業整合版</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/vue@2.6.14/dist/vue.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        @import url('https://gs.jurieo.com/gemini/fonts-googleapis/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap');
+        
+        body { font-family: 'Noto Sans TC', sans-serif; background-color: #f1f5f9; color: #1e293b; }
+        .sidebar-bg { background: linear-gradient(180deg, #0f172a 0%, #1e293b 100%); }
+        .nav-item { transition: all 0.2s ease; border-left: 4px solid transparent; }
+        .nav-item:hover { background: rgba(255, 255, 255, 0.05); }
+        .nav-item.active { background: rgba(37, 99, 235, 0.15); border-left-color: #3b82f6; color: #60a5fa; }
+        .glass-card { background: white; border: 1px solid #e2e8f0; box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1); border-radius: 1rem; }
+        .stat-card { transition: transform 0.2s; }
+        .stat-card:hover { transform: translateY(-3px); }
+        .medal-gold { background: #fef9c3; color: #854d0e; border: 1px solid #fde047; }
+        .medal-silver { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
+        .medal-bronze { background: #ffedd5; color: #9a3412; border: 1px solid #fdba74; }
+
+        @media print {
+            .no-print { display: none !important; }
+            .print-only { display: block !important; }
+            body { background: white; margin: 0; padding: 0; }
+            .main-content { margin: 0 !important; width: 100% !important; }
+        }
+
+        .cert-frame {
+            width: 210mm; height: 297mm; padding: 15mm; margin: auto;
+            background: white; border: 20px double #1e3a8a; position: relative;
+            text-align: center; display: flex; flex-direction: column; justify-content: center;
+        }
+        [v-cloak] { display: none; }
+        .custom-scrollbar::-webkit-scrollbar { width: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #334155; border-radius: 10px; }
+    </style>
+</head>
+<body>
+
+<div id="app" v-cloak class="flex min-h-screen relative">
+    
+    <aside class="sidebar-bg fixed inset-y-0 left-0 w-72 text-slate-300 p-6 flex flex-col z-50 no-print shadow-2xl">
+        <div class="mb-10 text-center">
+            <div class="w-16 h-16 bg-blue-600 rounded-2xl mx-auto mb-4 flex items-center justify-center text-3xl shadow-lg shadow-blue-900/50">祐</div>
+            <h1 class="text-xl font-black text-white tracking-wider">祐漢青年義工協會</h1>
+            <p class="text-xs text-slate-500 mt-1 uppercase tracking-widest">Management v7.0</p>
+        </div>
+        
+        <div class="mb-8">
+            <label class="text-[10px] font-bold text-slate-500 uppercase tracking-widest px-4">統計年份設定</label>
+            <input type="number" v-model.number="currentYear" class="w-full mt-2 bg-slate-800/50 border border-slate-700 rounded-xl px-4 py-2 text-white outline-none text-center text-lg font-bold">
+        </div>
+
+        <nav class="space-y-1 flex-grow overflow-y-auto custom-scrollbar">
+            <label class="text-[10px] font-bold text-slate-500 uppercase tracking-widest px-4 mb-2 block">主選單</label>
+            <button @click="view = 'list'; resetFilters()" :class="{active: view === 'list' && !quickFilter}" class="nav-item w-full text-left px-5 py-3 rounded-xl flex items-center gap-3">📋 義工名單總表</button>
+            <button @click="view = 'stats'" :class="{active: view === 'stats'}" class="nav-item w-full text-left px-5 py-3 rounded-xl flex items-center gap-3">📊 數據趨勢分析</button>
+            
+            <label class="text-[10px] font-bold text-slate-500 uppercase tracking-widest px-4 mt-8 mb-2 block">榮譽篩選 ({{ currentYear }})</label>
+            <button @click="applyQuickFilter('gold')" :class="{active: quickFilter === 'gold'}" class="nav-item w-full text-left px-5 py-2 rounded-xl text-sm flex justify-between items-center">
+                <span>🥇 年度金獎</span><span class="bg-yellow-500/20 text-yellow-500 px-2 py-0.5 rounded text-[10px]">100h+</span>
+            </button>
+            <button @click="applyQuickFilter('silver')" :class="{active: quickFilter === 'silver'}" class="nav-item w-full text-left px-5 py-2 rounded-xl text-sm flex justify-between items-center">
+                <span>🥈 年度銀獎</span><span class="bg-slate-400/20 text-slate-300 px-2 py-0.5 rounded text-[10px]">50h+</span>
+            </button>
+            <button @click="applyQuickFilter('bronze')" :class="{active: quickFilter === 'bronze'}" class="nav-item w-full text-left px-5 py-2 rounded-xl text-sm flex justify-between items-center">
+                <span>🥉 年度銅獎</span><span class="bg-orange-500/20 text-orange-500 px-2 py-0.5 rounded text-[10px]">20h+</span>
+            </button>
+        </nav>
+
+        <div class="mt-auto pt-6 border-t border-slate-800 space-y-3">
+            <button @click="openAddModal" class="w-full bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-xl font-bold flex items-center justify-center gap-2 transition">➕ 新增成員</button>
+            <button @click="triggerUpload" class="w-full bg-emerald-600/20 text-emerald-400 py-2 rounded-xl text-xs hover:bg-emerald-600 hover:text-white transition">📥 匯入 Excel</button>
+            <input type="file" id="fileUpload" hidden @change="handleFileUpload" accept=".xlsx, .xls">
+            <button @click="exportToExcel" class="w-full bg-slate-800 text-slate-400 py-2 rounded-xl text-xs hover:text-white transition">📤 導出年度報表</button>
+            <button @click="deleteAllVolunteers" class="w-full bg-red-900/30 text-red-400 py-2 rounded-xl text-xs hover:bg-red-600 hover:text-white transition">⚠️ 清空所有數據</button>
+        </div>
+    </aside>
+
+    <main v-show="view !== 'certificate'" class="ml-72 flex-grow p-8 no-print min-w-[1100px]">
+        
+        <header class="flex justify-between items-center mb-10 bg-white/70 backdrop-blur-md p-4 rounded-2xl border border-white shadow-sm sticky top-0 z-40">
+            <div class="flex items-center gap-4">
+                <div class="relative w-80">
+                    <span class="absolute left-4 top-2.5 text-slate-400">🔍</span>
+                    <input type="text" v-model="searchQuery" placeholder="搜尋姓名、電話、編號..." class="w-full bg-slate-100 border-transparent rounded-xl pl-10 pr-4 py-2.5 focus:bg-white focus:ring-2 focus:ring-blue-500 outline-none transition">
+                </div>
+                <select v-model="filterGender" class="bg-slate-100 border-none rounded-xl px-4 py-2.5 text-sm outline-none cursor-pointer">
+                    <option value="">所有性別</option>
+                    <option value="男">男</option>
+                    <option value="女">女</option>
+                </select>
+
+                <div v-if="selectedIds.length > 0" class="flex gap-2 animate-in fade-in slide-in-from-left-2">
+                    <div class="h-8 w-[1px] bg-slate-200 mx-2"></div>
+                    <button @click="showBatchHourModal = true" class="bg-blue-600 text-white px-5 py-2.5 rounded-xl font-bold text-sm hover:shadow-lg transition">
+                        ⏱️ 批次登記時數 ({{ selectedIds.length }})
+                    </button>
+                    <button @click="batchDelete" class="bg-red-50 text-red-600 px-5 py-2.5 rounded-xl font-bold text-sm hover:bg-red-600 hover:text-white transition">
+                        🗑️ 批量刪除
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <div v-if="view === 'list'" class="space-y-8">
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-6">
+                <div class="glass-card p-6 stat-card">
+                    <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">年度參與度</p>
+                    <div class="text-3xl font-black text-slate-800">{{ activeVolunteersCount }} <span class="text-sm font-normal text-slate-400">人出勤</span></div>
+                </div>
+                <div class="glass-card p-6 stat-card">
+                    <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">年度人均時數</p>
+                    <div class="text-3xl font-black text-blue-600">{{ averageAnnualHours }} <span class="text-sm font-normal text-slate-400">hr</span></div>
+                </div>
+                <div class="glass-card p-6 stat-card">
+                    <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">總服務量</p>
+                    <div class="text-3xl font-black text-slate-800">{{ totalAnnualHours }} <span class="text-sm font-normal text-slate-400">hr</span></div>
+                </div>
+                <div class="glass-card p-6 stat-card">
+                    <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">榮譽人數</p>
+                    <div class="text-3xl font-black text-emerald-600">{{ highHourCount }} <span class="text-sm font-normal text-slate-400">人</span></div>
+                </div>
+            </div>
+
+            <div class="glass-card overflow-hidden">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="bg-slate-50/80 border-b border-slate-100">
+                            <th class="px-6 py-5 w-12 text-center">
+                                <input type="checkbox" @change="toggleSelectAll" :checked="isAllSelected" class="w-4 h-4 rounded border-slate-300 text-blue-600">
+                            </th>
+                            <th class="px-6 py-5 text-xs font-black text-slate-400 uppercase tracking-widest">義工基本資料</th>
+                            <th class="px-6 py-5 text-xs font-black text-slate-400 uppercase tracking-widest text-center">身分證/生日</th>
+                            <th class="px-6 py-5 text-xs font-black text-slate-400 uppercase tracking-widest text-center">系統編號 (教青/總會)</th>
+                            <th class="px-6 py-5 text-xs font-black text-blue-500 uppercase tracking-widest text-center">{{ currentYear }} 時數</th>
+                            <th class="px-6 py-5 text-xs font-black text-slate-400 uppercase tracking-widest text-right">操作</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-50">
+                        <tr v-for="v in paginatedData" :key="v.id" class="group hover:bg-blue-50/40 transition-colors">
+                            <td class="px-6 py-4 text-center">
+                                <input type="checkbox" :value="v.id" v-model="selectedIds" class="w-4 h-4 rounded border-slate-300 text-blue-600">
+                            </td>
+                            <td class="px-6 py-4" @click="openEditModal(v)">
+                                <div class="font-bold text-slate-700 text-lg cursor-pointer hover:text-blue-600">{{ v.name }}</div>
+                                <div class="text-xs text-slate-400 mt-0.5">{{ v.gender }} · {{ v.phone }}</div>
+                            </td>
+                            <td class="px-6 py-4 text-center text-xs text-slate-500">
+                                <div class="font-mono">{{ v.idCard || '--' }}</div>
+                                <div>{{ v.birthday || '--' }}</div>
+                            </td>
+                            <td class="px-6 py-4 text-center">
+                                <div class="text-[10px] text-blue-500 font-bold">教青: {{ v.dsejId || '--' }}</div>
+                                <div class="text-[10px] text-slate-400">總會: {{ v.unionId || '--' }}</div>
+                            </td>
+                            <td class="px-6 py-4 text-center">
+                                <div class="text-lg font-black text-blue-600">{{ calculateAnnual(v) }}</div>
+                                <span v-if="getMedal(v)" :class="getMedal(v).class" class="px-2 py-0.5 rounded text-[8px] font-black uppercase tracking-tighter">{{ getMedal(v).label }}</span>
+                            </td>
+                            <td class="px-6 py-4 text-right space-x-1">
+                                <button v-if="calculateAnnual(v) > 0" @click="generateCert(v)" class="p-2 hover:bg-emerald-100 text-emerald-600 rounded-lg transition">🎓</button>
+                                <button @click="openHourModal(v)" class="p-2 hover:bg-blue-100 text-blue-600 rounded-lg transition">➕</button>
+                                <button @click="deleteSingle(v.id)" class="p-2 hover:bg-red-100 text-red-400 rounded-lg transition">🗑️</button>
+                            </td>
+                        </tr>
+                        <tr v-if="filteredVolunteers.length === 0">
+                            <td colspan="6" class="py-20 text-center text-slate-400 italic">無匹配資料</td>
+                        </tr>
+                    </tbody>
+                </table>
+                <div class="bg-slate-50 p-6 border-t border-slate-100 flex justify-between items-center">
+                    <p class="text-xs text-slate-400">顯示 {{ paginatedData.length }} / 共 {{ filteredVolunteers.length }} 筆</p>
+                    <div class="flex gap-1">
+                        <button v-for="p in totalPages" @click="currentPage = p" :class="currentPage === p ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border'" class="w-8 h-8 rounded-lg text-xs font-bold transition-all">{{ p }}</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div v-if="view === 'stats'" class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+            <div class="glass-card p-8">
+                <h3 class="text-lg font-black mb-6">📈 {{ currentYear }} 年度服務趨勢</h3>
+                <div class="h-[350px]"><canvas id="yearlyChart"></canvas></div>
+            </div>
+            <div class="glass-card p-8">
+                <h3 class="text-lg font-black mb-6">🚻 成員性別比例</h3>
+                <div class="h-[350px] flex items-center justify-center"><canvas id="genderChart"></canvas></div>
+            </div>
+            <div class="glass-card p-8 col-span-full">
+                <h3 class="text-lg font-black mb-6">🏆 年度榮譽榜 (Top 10)</h3>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div v-for="(star, idx) in topTenVolunteers" class="flex items-center justify-between p-4 bg-slate-50 rounded-2xl">
+                        <div class="flex items-center gap-4">
+                            <span class="w-8 h-8 flex items-center justify-center rounded-full font-black" :class="idx < 3 ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-500'">{{ idx+1 }}</span>
+                            <span class="font-bold text-slate-700 text-lg">{{ star.name }}</span>
+                        </div>
+                        <div class="text-blue-600 font-black text-xl">{{ calculateAnnual(star) }} <small class="font-normal opacity-50">hr</small></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <section v-if="view === 'certificate'" class="fixed inset-0 z-[100] bg-slate-900 overflow-y-auto flex flex-col items-center py-10 no-print">
+        <div class="flex gap-4 mb-10">
+            <button @click="view = 'list'" class="bg-white/10 text-white px-8 py-3 rounded-full font-bold hover:bg-white/20 transition">← 取消並返回</button>
+            <button onclick="window.print()" class="bg-blue-600 text-white px-10 py-3 rounded-full font-bold shadow-xl shadow-blue-900/50 hover:bg-blue-500 transition">🖨️ 確認列印 (A4)</button>
+        </div>
+        <div class="cert-frame shadow-2xl">
+            <div class="absolute inset-4 border-2 border-blue-900 pointer-events-none"></div>
+            <div class="mb-10">
+                <h1 class="text-5xl font-black text-blue-900 tracking-[15px] mb-2">澳門祐漢青年義工協會</h1>
+                <p class="text-sm font-bold text-slate-400 uppercase tracking-widest">Certificate of Volunteer Excellence</p>
+            </div>
+            <div class="my-16 space-y-8">
+                <p class="text-xl text-slate-600">茲證明</p>
+                <h2 class="text-6xl font-black text-slate-900 underline underline-offset-[12px] decoration-blue-200">{{ currentV.name }}</h2>
+                <p class="text-xl text-slate-600 leading-loose max-w-2xl mx-auto px-10">
+                    在 <span class="font-bold text-blue-900">{{ currentYear }} 年度</span> 期間，秉持熱誠、無私奉獻之精神，積極參與「澳門祐漢青年義工協會」所組織之社會公益服務。
+                </p>
+                <div class="text-2xl font-bold text-slate-800">
+                    年度累計總時數：<span class="text-4xl font-black text-blue-600">{{ calculateAnnual(currentV) }}</span> 小時
+                </div>
+            </div>
+            <div class="mt-20 flex justify-between px-20">
+                <div class="text-center">
+                    <div class="w-48 h-[1px] bg-slate-400 mb-4"></div>
+                    <p class="font-bold text-slate-800">理事長簽署</p>
+                </div>
+                <div class="text-center">
+                    <p class="text-2xl font-black text-blue-900 mb-8">澳門祐漢青年義工協會</p>
+                    <p class="font-mono text-slate-500 italic">{{ new Date().toLocaleDateString() }}</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <div v-if="showModal" class="fixed inset-0 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center z-[100] p-4">
+        <div class="bg-white rounded-[2rem] shadow-2xl w-full max-w-2xl overflow-hidden animate-in zoom-in-95 duration-200">
+            <div class="bg-slate-50 p-8 border-b flex justify-between items-center">
+                <h3 class="text-2xl font-black text-slate-800 tracking-tight">{{ modalMode === 'add' ? '✨ 新增協會成員' : '👤 編輯成員檔案' }}</h3>
+                <button @click="showModal = false" class="text-slate-400 hover:text-slate-600">✕</button>
+            </div>
+            <div class="p-8">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div class="space-y-1"><label class="text-[10px] font-bold text-slate-400 uppercase">真實姓名</label><input v-model="currentV.name" class="w-full bg-slate-50 border rounded-xl px-4 py-2 font-bold"></div>
+                    <div class="space-y-1"><label class="text-[10px] font-bold text-slate-400 uppercase">性別</label><select v-model="currentV.gender" class="w-full bg-slate-50 border rounded-xl px-4 py-2"><option>男</option><option>女</option></select></div>
+                    <div class="space-y-1"><label class="text-[10px] font-bold text-slate-400 uppercase">聯絡電話</label><input v-model="currentV.phone" class="w-full bg-slate-50 border rounded-xl px-4 py-2"></div>
+                    <div class="space-y-1"><label class="text-[10px] font-bold text-slate-400 uppercase">身分證號碼</label><input v-model="currentV.idCard" class="w-full bg-slate-50 border rounded-xl px-4 py-2 font-mono"></div>
+                    <div class="space-y-1"><label class="text-[10px] font-bold text-slate-400 uppercase">出生日期</label><input type="date" v-model="currentV.birthday" class="w-full bg-slate-50 border rounded-xl px-4 py-2"></div>
+                    <div class="space-y-1"><label class="text-[10px] font-bold text-slate-400 uppercase">教青局義工ID</label><input v-model="currentV.dsejId" class="w-full bg-slate-50 border rounded-xl px-4 py-2"></div>
+                    <div class="space-y-1"><label class="text-[10px] font-bold text-slate-400 uppercase">義工總會ID</label><input v-model="currentV.unionId" class="w-full bg-slate-50 border rounded-xl px-4 py-2"></div>
+                </div>
+                
+                <div v-if="modalMode === 'edit'" class="mt-8 pt-8 border-t">
+                    <h4 class="font-black text-slate-700 mb-4">服務紀錄歷程 ({{ sortedLogs.length }} 筆)</h4>
+                    <div class="bg-slate-50 rounded-2xl p-4 max-h-40 overflow-y-auto custom-scrollbar">
+                        <table class="w-full text-sm">
+                            <tr v-for="(log, idx) in sortedLogs" :key="idx" class="border-b last:border-0 border-slate-200">
+                                <td class="py-2 font-mono text-slate-500">{{ log.date }}</td>
+                                <td class="py-2 font-bold">{{ log.amount }} hr</td>
+                                <td class="py-2 text-right"><button @click="removeHourLog(idx)" class="text-red-400 hover:text-red-600 text-[10px] font-bold">刪除</button></td>
+                            </tr>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="mt-10 flex gap-4">
+                    <button @click="showModal = false" class="flex-1 bg-slate-100 text-slate-500 py-4 rounded-2xl font-bold hover:bg-slate-200 transition">取消</button>
+                    <button @click="saveVolunteer" class="flex-1 bg-blue-600 text-white py-4 rounded-2xl font-bold hover:bg-blue-700 transition shadow-xl shadow-blue-200">儲存資料</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div v-if="showBatchHourModal" class="fixed inset-0 bg-slate-900/80 backdrop-blur-md flex items-center justify-center z-[110] p-4">
+        <div class="bg-white rounded-[2rem] p-8 w-full max-w-md shadow-2xl animate-in zoom-in-95 duration-200">
+            <h3 class="text-xl font-black mb-2">🚀 批次登記活動時數</h3>
+            <p class="text-sm text-slate-400 mb-6">將為選中的 {{ selectedIds.length }} 位義工統一代入：</p>
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 mb-2 uppercase">活動/服務日期</label>
+                    <input type="date" v-model="batchRecord.date" class="w-full bg-slate-50 border rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500 transition">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 mb-2 uppercase">發放時數 (小時)</label>
+                    <input type="number" v-model.number="batchRecord.amount" step="0.5" class="w-full bg-slate-50 border rounded-xl px-4 py-3 text-2xl font-black text-blue-600 outline-none focus:ring-2 focus:ring-blue-500 transition">
+                </div>
+            </div>
+            <div class="flex gap-3 mt-8">
+                <button @click="showBatchHourModal = false" class="flex-1 py-4 font-bold text-slate-400 hover:text-slate-600 transition">取消</button>
+                <button @click="submitBatchHours" class="flex-1 bg-blue-600 text-white py-4 rounded-2xl font-bold shadow-xl shadow-blue-200 hover:bg-blue-700 transition">確認批次發放</button>
+            </div>
+        </div>
+    </div>
+
+    <div v-if="showHourModal" class="fixed inset-0 bg-slate-900/80 backdrop-blur-md flex items-center justify-center z-[110] p-4">
+        <div class="bg-white rounded-[2rem] p-8 w-full max-w-sm shadow-2xl animate-in zoom-in-95 duration-200">
+            <h3 class="text-xl font-black mb-2">快速登記時數</h3>
+            <p class="text-sm text-slate-400 mb-8">成員：<span class="text-blue-600 font-bold underline underline-offset-4">{{ currentV.name }}</span></p>
+            <div class="space-y-4">
+                <input type="date" v-model="newRecord.date" class="w-full bg-slate-50 border rounded-xl px-4 py-3">
+                <input type="number" v-model.number="newRecord.amount" step="0.5" class="w-full bg-slate-50 border rounded-xl px-4 py-3 text-xl font-bold text-blue-600">
+            </div>
+            <div class="flex gap-3 mt-8">
+                <button @click="showHourModal = false" class="flex-1 py-4 font-bold text-slate-400">取消</button>
+                <button @click="addHourRecord" class="flex-1 bg-emerald-600 text-white py-4 rounded-2xl font-bold shadow-xl shadow-emerald-200">加入紀錄</button>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<script>
+new Vue({
+    el: '#app',
+    data: {
+        view: 'list',
+        currentYear: 2026,
+        searchQuery: '',
+        filterGender: '',
+        quickFilter: '',
+        currentPage: 1,
+        pageSize: 12,
+        volunteers: [],
+        selectedIds: [],
+        showModal: false,
+        showHourModal: false,
+        showBatchHourModal: false,
+        modalMode: 'add',
+        currentV: {},
+        newRecord: { date: new Date().toISOString().slice(0,10), amount: 1 },
+        batchRecord: { date: new Date().toISOString().slice(0,10), amount: 1 },
+        charts: { trend: null, gender: null }
+    },
+    computed: {
+        filteredVolunteers() {
+            let q = this.searchQuery.trim().toLowerCase();
+            return this.volunteers.filter(v => {
+                const matchSearch = v.name.toLowerCase().includes(q) || (v.phone && v.phone.includes(q)) || (v.dsejId && v.dsejId.includes(q));
+                const matchGender = this.filterGender === '' || v.gender === this.filterGender;
+                let matchQuick = true;
+                const annualHr = this.calculateAnnual(v);
+                if (this.quickFilter === 'gold') matchQuick = annualHr >= 100;
+                else if (this.quickFilter === 'silver') matchQuick = annualHr >= 50 && annualHr < 100;
+                else if (this.quickFilter === 'bronze') matchQuick = annualHr >= 20 && annualHr < 50;
+                return matchSearch && matchGender && matchQuick;
+            });
+        },
+        paginatedData() {
+            const start = (this.currentPage - 1) * this.pageSize;
+            return this.filteredVolunteers.slice(start, start + this.pageSize);
+        },
+        totalPages() { return Math.ceil(this.filteredVolunteers.length / this.pageSize) || 1; },
+        totalAnnualHours() {
+            return this.volunteers.reduce((sum, v) => sum + this.calculateAnnual(v), 0).toFixed(1);
+        },
+        activeVolunteersCount() {
+            return this.volunteers.filter(v => this.calculateAnnual(v) > 0).length;
+        },
+        averageAnnualHours() {
+            if (this.activeVolunteersCount === 0) return 0;
+            return (this.totalAnnualHours / this.activeVolunteersCount).toFixed(1);
+        },
+        highHourCount() {
+            return this.volunteers.filter(v => this.calculateAnnual(v) >= 20).length;
+        },
+        topTenVolunteers() {
+            return [...this.volunteers].sort((a,b) => this.calculateAnnual(b) - this.calculateAnnual(a)).slice(0,10);
+        },
+        isAllSelected() {
+            return this.paginatedData.length > 0 && this.paginatedData.every(v => this.selectedIds.includes(v.id));
+        },
+        sortedLogs() {
+            if (!this.currentV.hours) return [];
+            return [...this.currentV.hours].sort((a, b) => new Date(b.date) - new Date(a.date));
+        }
+    },
+    watch: {
+        view(newVal) { if (newVal === 'stats') this.$nextTick(() => this.renderCharts()); },
+        currentYear() { if (this.view === 'stats') this.renderCharts(); }
+    },
+    methods: {
+        calculateAnnual(v) {
+            if (!v.hours) return 0;
+            return v.hours.filter(h => h.date.startsWith(this.currentYear)).reduce((s, h) => s + h.amount, 0);
+        },
+        getMedal(v) {
+            const hr = this.calculateAnnual(v);
+            if (hr >= 100) return { label: '🥇 金獎', class: 'medal-gold' };
+            if (hr >= 50) return { label: '🥈 銀獎', class: 'medal-silver' };
+            if (hr >= 20) return { label: '🥉 銅獎', class: 'medal-bronze' };
+            return null;
+        },
+        resetFilters() { this.searchQuery = ''; this.filterGender = ''; this.quickFilter = ''; this.currentPage = 1; this.selectedIds = []; },
+        applyQuickFilter(type) { this.view = 'list'; this.quickFilter = type; this.currentPage = 1; },
+        toggleSelectAll(e) {
+            const ids = this.paginatedData.map(v => v.id);
+            if (e.target.checked) this.selectedIds = Array.from(new Set([...this.selectedIds, ...ids]));
+            else this.selectedIds = this.selectedIds.filter(id => !ids.includes(id));
+        },
+        // 批次登記核心功能
+        submitBatchHours() {
+            if (this.batchRecord.amount <= 0) return alert('請輸入有效時數');
+            this.volunteers.forEach(v => {
+                if (this.selectedIds.includes(v.id)) {
+                    if (!v.hours) this.$set(v, 'hours', []);
+                    v.hours.push({ ...this.batchRecord });
+                }
+            });
+            this.saveToStorage();
+            this.showBatchHourModal = false;
+            this.selectedIds = [];
+            alert(`✅ 成功為 ${this.selectedIds.length || '選定'} 位義工完成登記！`);
+        },
+        openAddModal() {
+            this.modalMode = 'add';
+            this.currentV = { id: Date.now(), name: '', gender: '男', phone: '', idCard: '', birthday: '', unionId: '', dsejId: '', hours: [] };
+            this.showModal = true;
+        },
+        openEditModal(v) {
+            this.modalMode = 'edit';
+            this.currentV = JSON.parse(JSON.stringify(v));
+            this.showModal = true;
+        },
+        saveVolunteer() {
+            if (!this.currentV.name) return alert('請填寫姓名');
+            if (this.modalMode === 'add') this.volunteers.unshift(this.currentV);
+            else {
+                const idx = this.volunteers.findIndex(v => v.id === this.currentV.id);
+                this.$set(this.volunteers, idx, this.currentV);
+            }
+            this.saveToStorage(); this.showModal = false;
+        },
+        openHourModal(v) { this.currentV = v; this.showHourModal = true; },
+        addHourRecord() {
+            if (!this.currentV.hours) this.$set(this.currentV, 'hours', []);
+            this.currentV.hours.push({...this.newRecord});
+            this.saveToStorage(); this.showHourModal = false;
+        },
+        removeHourLog(idx) { this.currentV.hours.splice(idx, 1); this.saveToStorage(); },
+        batchDelete() {
+            if (confirm(`確定刪除選中的 ${this.selectedIds.length} 位成員？此操作不可撤銷。`)) {
+                this.volunteers = this.volunteers.filter(v => !this.selectedIds.includes(v.id));
+                this.selectedIds = []; this.saveToStorage();
+            }
+        },
+        deleteSingle(id) {
+            if (confirm('確定要永久刪除此位成員嗎？')) {
+                this.volunteers = this.volunteers.filter(v => v.id !== id);
+                this.saveToStorage();
+            }
+        },
+        deleteAllVolunteers() {
+            if (prompt("⚠️ 警告：這將清空所有資料！\n請輸入「DELETE」以確認執行：") === "DELETE") {
+                this.volunteers = []; this.selectedIds = []; this.saveToStorage();
+                alert("數據已完全清空。");
+            }
+        },
+        generateCert(v) { this.currentV = v; this.view = 'certificate'; },
+        triggerUpload() { document.getElementById('fileUpload').click(); },
+        handleFileUpload(e) {
+            const file = e.target.files[0];
+            const reader = new FileReader();
+            reader.onload = (evt) => {
+                try {
+                    const workbook = XLSX.read(evt.target.result, { type: 'binary' });
+                    const rows = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]]);
+                    rows.forEach(r => {
+                        this.volunteers.push({
+                            id: Date.now() + Math.random(),
+                            name: r['姓名'] || '未知',
+                            gender: r['性別'] || '男',
+                            phone: String(r['電話'] || ''),
+                            idCard: r['身分證ID'] || r['身分證號碼'] || '',
+                            birthday: r['出生日期'] || '',
+                            unionId: r['義工總會ID'] || '',
+                            dsejId: r['教青局義工ID'] || r['教青局編號'] || '',
+                            hours: []
+                        });
+                    });
+                    this.saveToStorage();
+                    alert(`✅ 成功匯入 ${rows.length} 位義工資料！`);
+                } catch (err) { alert("❌ 匯入失敗，請檢查 Excel 格式與標題。"); }
+            };
+            reader.readAsBinaryString(file);
+        },
+        exportToExcel() {
+            const data = this.volunteers.map(v => ({
+                '姓名': v.name, '性別': v.gender, '電話': v.phone, 
+                '身分證ID': v.idCard, '出生日期': v.birthday,
+                '義工總會ID': v.unionId, '教青局義工ID': v.dsejId,
+                [`${this.currentYear}累計時數`]: this.calculateAnnual(v)
+            }));
+            const ws = XLSX.utils.json_to_sheet(data);
+            const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "義工名冊");
+            XLSX.writeFile(wb, `祐漢義工名冊_${this.currentYear}.xlsx`);
+        },
+        renderCharts() {
+            const trendCtx = document.getElementById('yearlyChart').getContext('2d');
+            const monthlyData = Array(12).fill(0);
+            this.volunteers.forEach(v => {
+                (v.hours || []).forEach(h => {
+                    if (h.date.startsWith(this.currentYear)) {
+                        const m = parseInt(h.date.split('-')[1]) - 1;
+                        monthlyData[m] += h.amount;
+                    }
+                });
+            });
+            if (this.charts.trend) this.charts.trend.destroy();
+            this.charts.trend = new Chart(trendCtx, {
+                type: 'line',
+                data: {
+                    labels: ['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'],
+                    datasets: [{ label: '服務時數', data: monthlyData, borderColor: '#2563eb', backgroundColor: 'rgba(37, 99, 235, 0.05)', borderWidth: 4, tension: 0.4, fill: true }]
+                },
+                options: { responsive: true, maintainAspectRatio: false }
+            });
+
+            const genCtx = document.getElementById('genderChart').getContext('2d');
+            const males = this.volunteers.filter(v => v.gender === '男').length;
+            const females = this.volunteers.length - males;
+            if (this.charts.gender) this.charts.gender.destroy();
+            this.charts.gender = new Chart(genCtx, {
+                type: 'doughnut',
+                data: { labels: ['男', '女'], datasets: [{ data: [males, females], backgroundColor: ['#3b82f6', '#f472b6'] }] },
+                options: { cutout: '70%', plugins: { legend: { position: 'bottom' } } }
+            });
+        },
+        saveToStorage() { localStorage.setItem('yh_vol_v7_db', JSON.stringify(this.volunteers)); },
+        loadData() {
+            const saved = localStorage.getItem('yh_vol_v7_db');
+            if (saved) this.volunteers = JSON.parse(saved);
+        }
+    },
+    mounted() { this.loadData(); }
+});
+</script>
+</body>
+</html>
